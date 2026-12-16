@@ -1,0 +1,12 @@
+From: Loja Exemplo <ofertas@loja.example>
+To: Fillipe Exemplo <fillipe@example.com>
+Subject: Oferta imperdível, confirme agora
+Date: Wed, 16 Dec 2026 17:30:00 -0300
+Message-ID: <campanha-suspeita-001@loja.example>
+List-ID: Ofertas da Loja Exemplo <ofertas.loja.example>
+List-Unsubscribe: <http://descadastro.example.net/unsubscribe?token=ficticio-suspeito>
+Authentication-Results: mx.example; spf=fail smtp.mailfrom=loja.example; dkim=fail header.d=loja.example; dmarc=fail header.from=loja.example
+Content-Type: text/plain; charset="utf-8"
+
+Mensagem fictícia suspeita.
+Não clique em links deste exemplo.

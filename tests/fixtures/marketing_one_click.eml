@@ -1,0 +1,13 @@
+From: Loja Exemplo <ofertas@loja.example>
+To: Fillipe Exemplo <fillipe@example.com>
+Subject: Ofertas da semana
+Date: Wed, 16 Dec 2026 16:45:00 -0300
+Message-ID: <campanha-001@loja.example>
+List-ID: Ofertas da Loja Exemplo <ofertas.loja.example>
+List-Unsubscribe: <https://loja.example/unsubscribe?token=ficticio-001>, <mailto:unsubscribe@loja.example?subject=unsubscribe>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+Authentication-Results: mx.example; spf=pass smtp.mailfrom=loja.example; dkim=pass header.d=loja.example; dmarc=pass header.from=loja.example
+Content-Type: text/plain; charset="utf-8"
+
+Confira as ofertas fictícias desta semana.
+Para sair da lista, use o mecanismo de descadastro do cabeçalho.

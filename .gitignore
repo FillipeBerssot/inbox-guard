@@ -1,0 +1,29 @@
+# Ambiente virtual e caches do Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+
+# Dados pessoais e banco local
+data/
+*.db
+*.sqlite3
+
+# Logs e relatórios locais
+logs/
+*.log
+.coverage
+htmlcov/
+
+# Arquivos do sistema/editor
+.DS_Store
+.idea/
+.vscode/
