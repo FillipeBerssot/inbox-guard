@@ -1,0 +1,125 @@
+import re
+from dataclasses import replace
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from inbox_guard.analyzer import analyze_email_file
+from inbox_guard.decision_store import DecisionStore, ReviewDecision
+from inbox_guard.review import group_summaries
+from inbox_guard.web import create_app
+
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
+
+
+def make_client(tmp_path: Path) -> tuple[TestClient, DecisionStore]:
+    marketing = replace(
+        analyze_email_file(FIXTURES_DIR / "marketing_one_click.eml"),
+        sender_name="<script>alert('xss')</script>",
+    )
+    transactional = analyze_email_file(
+        FIXTURES_DIR / "transactional_no_unsubscribe.eml"
+    )
+    groups = group_summaries(
+        [transactional, marketing],
+        account_id="offline",
+    )
+    store = DecisionStore(tmp_path / "decisions.db")
+    app = create_app(
+        decision_store=store,
+        groups_provider=lambda: groups,
+        csrf_token="token-de-teste",
+    )
+    client = TestClient(app, base_url="http://127.0.0.1")
+    return client, store
+
+
+def test_dashboard_shows_queue_without_token_or_raw_html(
+    tmp_path: Path,
+) -> None:
+    client, _store = make_client(tmp_path)
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert "Inbox Guard" in response.text
+    assert "ofertas@loja.example" in response.text
+    assert "pedidos@loja.example" in response.text
+    assert "Marketing" in response.text
+    assert "Transacional ou desconhecido" in response.text
+    assert "Marcar para descadastrar" in response.text
+    assert "ficticio-001" not in response.text
+    assert "<script>alert" not in response.text
+    assert "&lt;script&gt;" in response.text
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "default-src 'none'" in response.headers[
+        "content-security-policy"
+    ]
+
+
+def test_dashboard_rejects_unknown_host(tmp_path: Path) -> None:
+    client, _store = make_client(tmp_path)
+
+    response = client.get(
+        "/",
+        headers={"host": "evil.example"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_decision_requires_valid_csrf_token(tmp_path: Path) -> None:
+    client, store = make_client(tmp_path)
+    form = {
+        "account_id": "offline",
+        "sender_email": "ofertas@loja.example",
+        "list_id": "ofertas.loja.example",
+        "decision": "unsubscribe",
+        "csrf_token": "errado",
+    }
+
+    response = client.post(
+        "/decisions",
+        data=form,
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 403
+    key = next(
+        key
+        for key in store.list_decisions()
+        if key.sender_email == "ofertas@loja.example"
+    ) if store.list_decisions() else None
+    assert key is None
+
+
+def test_decision_is_saved_with_valid_csrf_token(
+    tmp_path: Path,
+) -> None:
+    client, store = make_client(tmp_path)
+
+    dashboard = client.get("/")
+    match = re.search(
+        r'name="csrf_token"\s+value="([^"]+)"',
+        dashboard.text,
+    )
+    assert match is not None
+
+    response = client.post(
+        "/decisions",
+        data={
+            "account_id": "offline",
+            "sender_email": "ofertas@loja.example",
+            "list_id": "ofertas.loja.example",
+            "decision": "unsubscribe",
+            "csrf_token": match.group(1),
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+
+    decisions = store.list_decisions()
+    assert len(decisions) == 1
+    assert list(decisions.values()) == [ReviewDecision.UNSUBSCRIBE]

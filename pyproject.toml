@@ -8,10 +8,16 @@ version = "0.1.0"
 description = "Ferramenta local-first para revisar remetentes comerciais (e-mails) e executar descadastros selecionados manualmente."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "fastapi>=0.115,<1",
+    "jinja2>=3.1,<4",
+    "python-multipart>=0.0.9,<1",
+    "uvicorn>=0.32,<1",
+]
 
 [project.optional-dependencies]
 dev = [
+    "httpx>=0.27,<1",
     "pytest>=8,<9",
     "ruff>=0.8,<1",
 ]
