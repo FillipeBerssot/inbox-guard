@@ -1,10 +1,170 @@
 """Adaptador para respostas da API do Gmail."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
+from urllib.parse import quote
 
 from inbox_guard.domain.analyzer import EmailSummary, analyze_headers
+
+GMAIL_API_BASE_URL = "https://gmail.googleapis.com/gmail/v1"
+
+METADATA_HEADERS = (
+    "From",
+    "Subject",
+    "Date",
+    "List-ID",
+    "List-Unsubscribe",
+    "List-Unsubscribe-Post",
+    "Authentication-Results",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class GmailMessage:
+    message_id: str
+    thread_id: str
+    label_ids: tuple[str, ...]
+    internal_date_ms: int
+    summary: EmailSummary
+
+
+@dataclass(frozen=True, slots=True)
+class GmailMessagePage:
+    message_ids: tuple[str, ...]
+    next_page_token: str | None
+
+
+class GmailTransport(Protocol):
+    """Contrato mínimo para fazer GET JSON na API do Gmail."""
+
+    def get_json(
+        self,
+        url: str,
+        *,
+        params: Mapping[str, str | list[str]],
+        headers: Mapping[str, str],
+    ) -> Mapping[str, Any]:
+        ...
+
+
+class GmailClient:
+    """Cliente somente leitura de metadados do Gmail."""
+
+    def __init__(
+        self,
+        *,
+        transport: GmailTransport,
+        access_token_provider: Callable[[], str],
+    ) -> None:
+        self._transport = transport
+        self._access_token_provider = access_token_provider
+
+    def list_inbox_message_ids(
+        self,
+        *,
+        max_results: int = 100,
+        page_token: str | None = None,
+    ) -> GmailMessagePage:
+        if max_results < 1:
+            raise ValueError("max_results deve ser positivo.")
+
+        params: dict[str, str | list[str]] = {
+            "labelIds": ["INBOX"],
+            "maxResults": str(min(max_results, 500)),
+        }
+        if page_token:
+            params["pageToken"] = page_token
+
+        data = self._get_json(
+            f"{GMAIL_API_BASE_URL}/users/me/messages",
+            params=params,
+        )
+
+        return GmailMessagePage(
+            message_ids=_message_ids(data.get("messages")),
+            next_page_token=_optional_text(data, "nextPageToken") or None,
+        )
+
+    def get_message_metadata(self, message_id: str) -> GmailMessage:
+        if not message_id.strip():
+            raise ValueError("message_id não pode ser vazio.")
+
+        encoded_id = quote(message_id.strip(), safe="")
+        data = self._get_json(
+            f"{GMAIL_API_BASE_URL}/users/me/messages/{encoded_id}",
+            params={
+                "format": "metadata",
+                "metadataHeaders": list(METADATA_HEADERS),
+            },
+        )
+        return parse_gmail_message(data)
+
+    def fetch_recent_messages(
+        self,
+        *,
+        limit: int = 100,
+        since_ms: int | None = None,
+        page_size: int = 100,
+    ) -> tuple[GmailMessage, ...]:
+        if limit < 1:
+            raise ValueError("limit deve ser positivo.")
+        if page_size < 1:
+            raise ValueError("page_size deve ser positivo.")
+
+        messages: list[GmailMessage] = []
+        page_token: str | None = None
+
+        while len(messages) < limit:
+            page = self.list_inbox_message_ids(
+                max_results=min(page_size, limit - len(messages)),
+                page_token=page_token,
+            )
+
+            if not page.message_ids:
+                break
+
+            page_has_recent_message = False
+
+            for message_id in page.message_ids:
+                message = self.get_message_metadata(message_id)
+
+                if since_ms is not None and message.internal_date_ms < since_ms:
+                    continue
+
+                page_has_recent_message = True
+                messages.append(message)
+
+                if len(messages) >= limit:
+                    break
+
+            if since_ms is not None and not page_has_recent_message:
+                break
+
+            page_token = page.next_page_token
+            if not page_token:
+                break
+
+        return tuple(messages)
+
+    def _get_json(
+        self,
+        url: str,
+        *,
+        params: Mapping[str, str | list[str]],
+    ) -> Mapping[str, Any]:
+        token = self._access_token_provider().strip()
+        if not token:
+            raise ValueError("Token de acesso do Gmail ausente.")
+
+        return self._transport.get_json(
+            url,
+            params=params,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json",
+            },
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,3 +252,19 @@ def _headers(payload: Any) -> list[tuple[str, str]]:
             headers.append((name, value))
 
     return headers
+
+def _message_ids(value: Any) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        return ()
+
+    message_ids: list[str] = []
+
+    for item in value:
+        if not isinstance(item, Mapping):
+            continue
+
+        message_id = item.get("id")
+        if isinstance(message_id, str) and message_id.strip():
+            message_ids.append(message_id.strip())
+
+    return tuple(message_ids)
