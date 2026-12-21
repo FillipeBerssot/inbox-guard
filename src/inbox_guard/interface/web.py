@@ -11,6 +11,10 @@ from jinja2 import Environment
 from inbox_guard.domain.classification import EmailCategory
 from inbox_guard.domain.queue import ReviewItem, build_review_queue
 from inbox_guard.domain.review import SenderGroup, SenderKey
+from inbox_guard.domain.unsubscribe import (
+    UnsubscribeMethod,
+    plan_unsubscribe,
+)
 from inbox_guard.storage.decision_store import DecisionStore, ReviewDecision
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
@@ -35,6 +39,16 @@ WARNING_LABELS = {
     "authentication_failed": "Autenticação falhou",
     "insecure_unsubscribe_url": "URL de descadastro insegura",
     "unsubscribe_domain_mismatch": "Domínio de descadastro diferente",
+}
+
+UNSUBSCRIBE_METHOD_LABELS = {
+    UnsubscribeMethod.ONE_CLICK_POST: "Automático one-click",
+    UnsubscribeMethod.MANUAL_WEB: "Manual pela web",
+    UnsubscribeMethod.MANUAL_MAILTO: "Manual por e-mail",
+    UnsubscribeMethod.BLOCKED_SUSPICIOUS: "Bloqueado por suspeita",
+    UnsubscribeMethod.UNAVAILABLE: (
+        "Sem mecanismo de descadastro"
+    ),
 }
 
 DASHBOARD_TEMPLATE = """
@@ -106,8 +120,7 @@ DASHBOARD_TEMPLATE = """
       {% endif %}
 
       <p>
-        Descadastro one-click:
-        {{ "sim" if item.one_click_unsubscribe else "não" }}
+        Método de descadastro: {{ item.unsubscribe_method_label }}
       </p>
 
       {% if item.warnings %}
@@ -260,6 +273,7 @@ def _item_view(item: ReviewItem) -> dict[str, object]:
     """Prepara os dados de um item para o template."""
     group = item.group
     representative = group.representative_summary
+    unsubscribe_plan = plan_unsubscribe(group)
 
     return {
         "account_id": group.key.account_id,
@@ -271,7 +285,9 @@ def _item_view(item: ReviewItem) -> dict[str, object]:
         "subjects": group.subjects,
         "decision": item.decision,
         "decision_label": DECISION_LABELS[item.decision],
-        "one_click_unsubscribe": representative.one_click_unsubscribe,
+        "unsubscribe_method_label": UNSUBSCRIBE_METHOD_LABELS[
+          unsubscribe_plan.method
+      ],
         "warnings": [
             WARNING_LABELS.get(warning, warning)
             for warning in representative.warnings

@@ -48,6 +48,11 @@ def test_dashboard_shows_queue_without_token_or_raw_html(
     assert "Marketing" in response.text
     assert "Transacional ou desconhecido" in response.text
     assert "Marcar para descadastrar" in response.text
+    assert "Método de descadastro: Automático one-click" in response.text
+    assert (
+        "Método de descadastro: Sem mecanismo de descadastro"
+        in response.text
+    )
     assert "ficticio-001" not in response.text
     assert "<script>alert" not in response.text
     assert "&lt;script&gt;" in response.text
