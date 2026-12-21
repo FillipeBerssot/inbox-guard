@@ -4,12 +4,17 @@ from fastapi.testclient import TestClient
 
 from inbox_guard.demo.demo_data import demo_groups
 from inbox_guard.domain.classification import EmailCategory
+from inbox_guard.domain.review import SenderKey
 from inbox_guard.interface.server import (
     DEFAULT_GMAIL_DATABASE_PATH,
     HOST,
     PORT,
     create_demo_app,
     create_gmail_app,
+)
+from inbox_guard.storage.decision_store import (
+    DecisionStore,
+    ReviewDecision,
 )
 
 
@@ -69,3 +74,58 @@ def test_gmail_app_caches_groups_between_requests(tmp_path: Path) -> None:
 
 def test_gmail_database_is_separate_from_demo() -> None:
     assert DEFAULT_GMAIL_DATABASE_PATH == Path("data/inbox-guard.db")
+
+class FakeOneClickTransport:
+    def post(
+        self,
+        url: str,
+        *,
+        body: bytes,
+        headers: dict[str, str],
+    ) -> int:
+        return 204
+
+
+def _mark_demo_marketing(database_path: Path) -> None:
+    DecisionStore(database_path).save_decision(
+        SenderKey(
+            account_id="demonstracao",
+            sender_email="ofertas@loja.example",
+            list_id="ofertas.loja.example",
+        ),
+        ReviewDecision.UNSUBSCRIBE,
+    )
+
+
+def test_demo_app_keeps_execution_disabled(tmp_path: Path) -> None:
+    database_path = tmp_path / "demo.db"
+    _mark_demo_marketing(database_path)
+    client = TestClient(
+        create_demo_app(database_path),
+        base_url="http://127.0.0.1",
+    )
+
+    response = client.get("/")
+
+    assert "Prontos para executar (1)" in response.text
+    assert "A execução está desativada neste modo." in response.text
+    assert "Confirmar e executar" not in response.text
+
+
+def test_gmail_app_enables_execution(tmp_path: Path) -> None:
+    database_path = tmp_path / "gmail.db"
+    _mark_demo_marketing(database_path)
+    client = TestClient(
+        create_gmail_app(
+            database_path,
+            groups_provider=demo_groups,
+            one_click_transport=FakeOneClickTransport(),
+        ),
+        base_url="http://127.0.0.1",
+    )
+
+    response = client.get("/")
+
+    assert "Prontos para executar (1)" in response.text
+    assert "Confirmar e executar 1 descadastro(s)" in response.text
+    assert "A execução está desativada neste modo." not in response.text

@@ -14,9 +14,14 @@ from inbox_guard.domain.review import SenderGroup
 from inbox_guard.integrations.gmail import GmailApiError
 from inbox_guard.integrations.gmail_sync import fetch_gmail_groups
 from inbox_guard.integrations.google_token_provider import GoogleTokenError
+from inbox_guard.integrations.unsubscribe_executor import (
+    OneClickTransport,
+    UrllibOneClickTransport,
+)
 from inbox_guard.interface.web import create_app
 from inbox_guard.storage.credential_store import CredentialStoreError
 from inbox_guard.storage.decision_store import DecisionStore
+from inbox_guard.storage.execution_store import ExecutionStore
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -71,10 +76,15 @@ def create_gmail_app(
         [],
         tuple[SenderGroup, ...],
     ] = fetch_gmail_groups,
+    one_click_transport: OneClickTransport | None = None,
 ) -> FastAPI:
     """Cria o painel com metadados reais do Gmail."""
     return create_app(
         decision_store=DecisionStore(database_path),
+        execution_store=ExecutionStore(database_path),
+        one_click_transport=(
+            one_click_transport or UrllibOneClickTransport()
+        ),
         groups_provider=CachedGroupsProvider(groups_provider),
     )
 
