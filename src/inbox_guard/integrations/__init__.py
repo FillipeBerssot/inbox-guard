@@ -1,0 +1,1 @@
+"""Integrações com serviços externos de e-mail."""
