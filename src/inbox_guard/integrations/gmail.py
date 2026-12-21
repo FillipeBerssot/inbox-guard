@@ -1,9 +1,12 @@
 """Adaptador para respostas da API do Gmail."""
 
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
-from urllib.parse import quote
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import Request, urlopen
 
 from inbox_guard.domain.analyzer import EmailSummary, analyze_headers
 
@@ -47,6 +50,96 @@ class GmailTransport(Protocol):
     ) -> Mapping[str, Any]:
         ...
 
+
+class GmailApiError(RuntimeError):
+    """Erro seguro ao falar com a API do Gmail."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class UrllibGmailTransport:
+    """Transporte HTTP real para a API do Gmail usando urllib."""
+
+    def __init__(
+        self,
+        *,
+        opener: Callable[..., Any] = urlopen,
+        timeout_seconds: float = 15,
+        max_response_bytes: int = 2_000_000,
+    ) -> None:
+        if timeout_seconds <= 0:
+            raise ValueError("timeout_seconds deve ser positivo.")
+        if max_response_bytes < 1:
+            raise ValueError("max_response_bytes deve ser positivo.")
+
+        self._opener = opener
+        self._timeout_seconds = timeout_seconds
+        self._max_response_bytes = max_response_bytes
+
+    def get_json(
+        self,
+        url: str,
+        *,
+        params: Mapping[str, str | list[str]],
+        headers: Mapping[str, str],
+    ) -> Mapping[str, Any]:
+        _validate_gmail_api_url(url)
+
+        query = urlencode(params, doseq=True)
+        full_url = f"{url}?{query}" if query else url
+
+        request = Request(
+            full_url,
+            headers={
+                **headers,
+                "Accept": "application/json",
+                "User-Agent": "InboxGuard/0.1",
+            },
+            method="GET",
+        )
+
+        try:
+            with self._opener(
+                request,
+                timeout=self._timeout_seconds,
+            ) as response:
+                payload = response.read(self._max_response_bytes + 1)
+        except HTTPError as error:
+            raise GmailApiError(
+                f"Gmail API respondeu HTTP {error.code}.",
+                status_code=error.code,
+            ) from None
+        except URLError:
+            raise GmailApiError(
+                "Falha de rede ao falar com a Gmail API."
+            ) from None
+        except TimeoutError:
+            raise GmailApiError(
+                "Tempo esgotado ao falar com a Gmail API."
+            ) from None
+
+        if len(payload) > self._max_response_bytes:
+            raise GmailApiError("Gmail API retornou resposta muito grande.")
+
+        try:
+            data = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise GmailApiError(
+                "Gmail API retornou JSON inválido."
+            ) from None
+
+        if not isinstance(data, dict):
+            raise GmailApiError("Gmail API retornou formato inesperado.")
+
+        return data
+    
 
 class GmailClient:
     """Cliente somente leitura de metadados do Gmail."""
@@ -268,3 +361,17 @@ def _message_ids(value: Any) -> tuple[str, ...]:
             message_ids.append(message_id.strip())
 
     return tuple(message_ids)
+
+def _validate_gmail_api_url(url: str) -> None:
+    parsed = urlsplit(url)
+
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "gmail.googleapis.com"
+        or not parsed.path.startswith("/gmail/v1/")
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise GmailApiError("URL não permitida para a Gmail API.")

@@ -1,8 +1,14 @@
+import io
+import json
+from urllib.error import HTTPError
+
 import pytest
 
 from inbox_guard.integrations.gmail import (
     METADATA_HEADERS,
+    GmailApiError,
     GmailClient,
+    UrllibGmailTransport,
     parse_gmail_message,
 )
 
@@ -182,3 +188,108 @@ def test_gmail_client_fetches_recent_and_filters_old_messages() -> None:
     )
 
     assert [message.message_id for message in messages] == ["m3", "m2"]
+
+
+class FakeHttpResponse:
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        return None
+
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            return self._payload
+        return self._payload[:size]
+
+
+def test_urllib_transport_builds_safe_gmail_request() -> None:
+    captured = {}
+
+    def fake_opener(request, timeout):
+        captured["url"] = request.full_url
+        captured["method"] = request.get_method()
+        captured["authorization"] = request.get_header("Authorization")
+        captured["timeout"] = timeout
+        return FakeHttpResponse(
+            json.dumps({"messages": [{"id": "m1"}]}).encode()
+        )
+
+    transport = UrllibGmailTransport(
+        opener=fake_opener,
+        timeout_seconds=7,
+    )
+
+    data = transport.get_json(
+        "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+        params={
+            "labelIds": ["INBOX"],
+            "metadataHeaders": ["From", "Subject"],
+        },
+        headers={"Authorization": "Bearer token-ficticio"},
+    )
+
+    assert data == {"messages": [{"id": "m1"}]}
+    assert captured["method"] == "GET"
+    assert captured["timeout"] == 7
+    assert captured["authorization"] == "Bearer token-ficticio"
+    assert "token-ficticio" not in captured["url"]
+    assert "labelIds=INBOX" in captured["url"]
+    assert "metadataHeaders=From" in captured["url"]
+    assert "metadataHeaders=Subject" in captured["url"]
+
+
+def test_urllib_transport_rejects_non_gmail_url() -> None:
+    transport = UrllibGmailTransport(opener=lambda request, timeout: None)
+
+    with pytest.raises(GmailApiError, match="URL não permitida"):
+        transport.get_json(
+            "https://evil.example/gmail/v1/users/me/messages",
+            params={},
+            headers={"Authorization": "Bearer token-ficticio"},
+        )
+
+
+def test_urllib_transport_limits_response_size() -> None:
+    def fake_opener(request, timeout):
+        return FakeHttpResponse(b"x" * 100)
+
+    transport = UrllibGmailTransport(
+        opener=fake_opener,
+        max_response_bytes=10,
+    )
+
+    with pytest.raises(GmailApiError, match="resposta muito grande"):
+        transport.get_json(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+            params={},
+            headers={"Authorization": "Bearer token-ficticio"},
+        )
+
+
+def test_urllib_transport_hides_http_error_body() -> None:
+    def fake_opener(request, timeout):
+        raise HTTPError(
+            request.full_url,
+            401,
+            "Unauthorized",
+            hdrs=None,
+            fp=io.BytesIO(b"detalhe sensivel token-ficticio"),
+        )
+
+    transport = UrllibGmailTransport(opener=fake_opener)
+
+    with pytest.raises(GmailApiError) as error:
+        transport.get_json(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+            params={},
+            headers={"Authorization": "Bearer token-ficticio"},
+        )
+
+    assert error.value.status_code == 401
+    assert "401" in str(error.value)
+    assert "token-ficticio" not in str(error.value)
+    assert "detalhe sensivel" not in str(error.value)
