@@ -2,7 +2,7 @@ PYTHON := .venv/bin/python
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install lint format test check demo analyze
+.PHONY: help install lint format test check demo analyze connect-google
 
 help:
 	@printf '%s\n' \
@@ -13,7 +13,8 @@ help:
 		'  make test     Executa os testes' \
 		'  make check    Executa lint e testes' \
 		'  make demo     Inicia o painel de demonstração local' \
-		'  make analyze FILE=caminho/email.eml'
+		'  make analyze FILE=caminho/email.eml'\
+		'  make connect-google  Conecta a conta Google usando o cofre do sistema'
 
 install:
 	$(PYTHON) -m pip install -e ".[dev]"
@@ -36,3 +37,6 @@ demo:
 analyze:
 	@test -n "$(FILE)" || (echo 'Uso: make analyze FILE=caminho/email.eml'; exit 2)
 	$(PYTHON) -m inbox_guard "$(FILE)"
+
+connect-google:
+	$(PYTHON) -m inbox_guard.interface.google_setup
