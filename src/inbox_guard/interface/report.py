@@ -2,7 +2,7 @@
 
 from urllib.parse import urlsplit
 
-from inbox_guard.analyzer import EmailSummary
+from inbox_guard.domain.analyzer import EmailSummary
 
 WARNING_LABELS = {
     "authentication_failed": "Autenticação falhou",

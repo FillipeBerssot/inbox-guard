@@ -1,8 +1,8 @@
 import stat
 from pathlib import Path
 
-from inbox_guard.decision_store import DecisionStore, ReviewDecision
-from inbox_guard.review import SenderKey
+from inbox_guard.domain.review import SenderKey
+from inbox_guard.storage.decision_store import DecisionStore, ReviewDecision
 
 
 def make_key(

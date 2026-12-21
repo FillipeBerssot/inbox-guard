@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from inbox_guard.cli import main
+from inbox_guard.interface.cli import main
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
+FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 
 
 def test_cli_prints_masked_report(capsys) -> None:

@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from src.inbox_guard.analyzer import analyze_email_file
+from inbox_guard.domain.analyzer import analyze_email_file
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
+FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 
 def test_analyze_marketing_one_click_email() -> None:
     summary = analyze_email_file(

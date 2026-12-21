@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
-from inbox_guard.review import SenderKey
+from inbox_guard.domain.review import SenderKey
 
 
 class ReviewDecision(StrEnum):

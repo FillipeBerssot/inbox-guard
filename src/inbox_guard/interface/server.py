@@ -5,9 +5,9 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
 
-from inbox_guard.decision_store import DecisionStore
-from inbox_guard.demo_data import demo_groups
-from inbox_guard.web import create_app
+from inbox_guard.demo.demo_data import demo_groups
+from inbox_guard.interface.web import create_app
+from inbox_guard.storage.decision_store import DecisionStore
 
 HOST = "127.0.0.1"
 PORT = 8765

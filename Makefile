@@ -31,7 +31,7 @@ test:
 check: lint test
 
 demo:
-	$(PYTHON) -m inbox_guard.server
+	$(PYTHON) -m inbox_guard.interface.server
 
 analyze:
 	@test -n "$(FILE)" || (echo 'Uso: make analyze FILE=caminho/email.eml'; exit 2)

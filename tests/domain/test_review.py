@@ -1,11 +1,11 @@
 from dataclasses import replace
 from pathlib import Path
 
-from inbox_guard.analyzer import analyze_email_file
-from inbox_guard.classification import EmailCategory
-from inbox_guard.review import SenderKey, group_summaries
+from inbox_guard.domain.analyzer import analyze_email_file
+from inbox_guard.domain.classification import EmailCategory
+from inbox_guard.domain.review import SenderKey, group_summaries
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
+FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 
 
 def test_groups_summaries_by_account_sender_and_list() -> None:

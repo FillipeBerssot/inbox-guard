@@ -1,12 +1,12 @@
 from dataclasses import replace
 from pathlib import Path
 
-from inbox_guard.analyzer import analyze_email_file
-from inbox_guard.decision_store import ReviewDecision
-from inbox_guard.queue import build_review_queue
-from inbox_guard.review import group_summaries
+from inbox_guard.domain.analyzer import analyze_email_file
+from inbox_guard.domain.queue import build_review_queue
+from inbox_guard.domain.review import group_summaries
+from inbox_guard.storage.decision_store import ReviewDecision
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
+FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 
 
 def test_review_queue_prioritizes_pending_groups() -> None:

@@ -1,9 +1,9 @@
 from pathlib import Path
 
-from inbox_guard.analyzer import analyze_email_file
-from inbox_guard.report import format_summary
+from inbox_guard.domain.analyzer import analyze_email_file
+from inbox_guard.interface.report import format_summary
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
+FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 
 
 def test_format_suspicious_email_report_masks_unsubscribe_token() -> None:

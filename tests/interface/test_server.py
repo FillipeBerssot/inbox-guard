@@ -2,9 +2,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from inbox_guard.classification import EmailCategory
-from inbox_guard.demo_data import demo_groups
-from inbox_guard.server import HOST, PORT, create_demo_app
+from inbox_guard.demo.demo_data import demo_groups
+from inbox_guard.domain.classification import EmailCategory
+from inbox_guard.interface.server import HOST, PORT, create_demo_app
 
 
 def test_demo_groups_cover_the_three_categories() -> None:

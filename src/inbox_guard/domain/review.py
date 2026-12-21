@@ -3,8 +3,8 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from inbox_guard.analyzer import EmailSummary
-from inbox_guard.classification import EmailCategory, classify_summary
+from inbox_guard.domain.analyzer import EmailSummary
+from inbox_guard.domain.classification import EmailCategory, classify_summary
 
 
 @dataclass(frozen=True, slots=True)

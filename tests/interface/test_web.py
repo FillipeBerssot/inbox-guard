@@ -4,12 +4,12 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from inbox_guard.analyzer import analyze_email_file
-from inbox_guard.decision_store import DecisionStore, ReviewDecision
-from inbox_guard.review import group_summaries
-from inbox_guard.web import create_app
+from inbox_guard.domain.analyzer import analyze_email_file
+from inbox_guard.domain.review import group_summaries
+from inbox_guard.interface.web import create_app
+from inbox_guard.storage.decision_store import DecisionStore, ReviewDecision
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
+FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 
 
 def make_client(tmp_path: Path) -> tuple[TestClient, DecisionStore]:

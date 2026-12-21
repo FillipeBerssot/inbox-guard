@@ -3,9 +3,9 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from inbox_guard.classification import EmailCategory
-from inbox_guard.decision_store import ReviewDecision
-from inbox_guard.review import SenderGroup, SenderKey
+from inbox_guard.domain.classification import EmailCategory
+from inbox_guard.domain.review import SenderGroup, SenderKey
+from inbox_guard.storage.decision_store import ReviewDecision
 
 
 @dataclass(frozen=True, slots=True)

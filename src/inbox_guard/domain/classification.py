@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from inbox_guard.analyzer import EmailSummary
+from inbox_guard.domain.analyzer import EmailSummary
 
 
 class EmailCategory(StrEnum):

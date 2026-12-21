@@ -4,8 +4,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from inbox_guard.analyzer import analyze_email_file
-from inbox_guard.report import format_summary
+from inbox_guard.domain.analyzer import analyze_email_file
+from inbox_guard.interface.report import format_summary
 
 
 def main(argv: list[str] | None = None) -> int:

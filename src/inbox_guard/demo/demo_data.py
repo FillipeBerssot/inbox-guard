@@ -1,7 +1,7 @@
 """Dados fictícios para demonstrar o painel sem conta real."""
 
-from inbox_guard.analyzer import AuthenticationSummary, EmailSummary
-from inbox_guard.review import SenderGroup, group_summaries
+from inbox_guard.domain.analyzer import AuthenticationSummary, EmailSummary
+from inbox_guard.domain.review import SenderGroup, group_summaries
 
 
 def demo_groups() -> tuple[SenderGroup, ...]:

@@ -1,9 +1,9 @@
 from pathlib import Path
 
-from inbox_guard.analyzer import analyze_email_file
-from inbox_guard.classification import EmailCategory, classify_summary
+from inbox_guard.domain.analyzer import analyze_email_file
+from inbox_guard.domain.classification import EmailCategory, classify_summary
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
+FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
 
 
 def test_classifies_marketing_email() -> None:

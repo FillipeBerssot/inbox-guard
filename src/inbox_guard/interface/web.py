@@ -8,10 +8,10 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment
 
-from inbox_guard.classification import EmailCategory
-from inbox_guard.decision_store import DecisionStore, ReviewDecision
-from inbox_guard.queue import ReviewItem, build_review_queue
-from inbox_guard.review import SenderGroup, SenderKey
+from inbox_guard.domain.classification import EmailCategory
+from inbox_guard.domain.queue import ReviewItem, build_review_queue
+from inbox_guard.domain.review import SenderGroup, SenderKey
+from inbox_guard.storage.decision_store import DecisionStore, ReviewDecision
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
