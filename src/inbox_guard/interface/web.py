@@ -216,9 +216,9 @@ def create_app(
     def save_decision(
         account_id: Annotated[str, Form()],
         sender_email: Annotated[str, Form()],
-        list_id: Annotated[str, Form()],
         decision: Annotated[str, Form()],
         csrf_token_value: Annotated[str, Form(alias="csrf_token")],
+        list_id: Annotated[str, Form()] = "",
     ) -> RedirectResponse:
         if not secrets.compare_digest(
             csrf_token_value,

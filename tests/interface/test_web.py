@@ -123,3 +123,28 @@ def test_decision_is_saved_with_valid_csrf_token(
     decisions = store.list_decisions()
     assert len(decisions) == 1
     assert list(decisions.values()) == [ReviewDecision.UNSUBSCRIBE]
+
+
+
+def test_decision_without_list_id_is_saved(tmp_path: Path) -> None:
+    client, store = make_client(tmp_path)
+
+    response = client.post(
+        "/decisions",
+        data={
+            "account_id": "offline",
+            "sender_email": "pedidos@loja.example",
+            "list_id": "",
+            "decision": "keep",
+            "csrf_token": "token-de-teste",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    decisions = store.list_decisions()
+    assert len(decisions) == 1
+    key, decision = next(iter(decisions.items()))
+    assert key.sender_email == "pedidos@loja.example"
+    assert key.list_id is None
+    assert decision is ReviewDecision.KEEP
