@@ -1,9 +1,12 @@
 """Análise offline de cabeçalhos de e-mail."""
 
 import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from email import policy
+from email.header import decode_header, make_header
 from email.parser import BytesParser
+from email.utils import parseaddr
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -37,13 +40,30 @@ def analyze_email_file(path: Path) -> EmailSummary:
     with path.open("rb") as file:
         message = BytesParser(policy=policy.default).parse(file)
 
-    sender_header = message["From"]
-    sender = None
-    if sender_header is not None and sender_header.addresses:
-        sender = sender_header.addresses[0]
+    headers = [(name, str(value)) for name, value in message.items()]
+    return analyze_headers(headers)
 
-    unsubscribe_values = _extract_angle_values(
-        str(message["List-Unsubscribe"] or "")
+
+def analyze_headers(
+    headers: Iterable[tuple[str, str]],
+) -> EmailSummary:
+    """Analisa cabeçalhos vindos de arquivo ou de API de e-mail."""
+    normalized = _normalize_headers(headers)
+
+    sender_name, sender_email = parseaddr(
+        _first_header(normalized, "from")
+    )
+    sender_name = _decode_header_value(sender_name).strip()
+    sender_email = sender_email.strip()
+    sender_domain = _extract_domain(sender_email)
+
+    unsubscribe_values = tuple(
+        value
+        for header_value in _header_values(
+            normalized,
+            "list-unsubscribe",
+        )
+        for value in _extract_angle_values(header_value)
     )
     unsubscribe_urls = tuple(
         value
@@ -56,15 +76,19 @@ def analyze_email_file(path: Path) -> EmailSummary:
         if value.lower().startswith("mailto:")
     )
 
-    post_header = str(message["List-Unsubscribe-Post"] or "").strip().lower()
+    post_header = (
+        _first_header(normalized, "list-unsubscribe-post")
+        .strip()
+        .lower()
+    )
     one_click_unsubscribe = (
-        post_header == "list-unsubscribe=one-click" and bool(unsubscribe_urls)
+        post_header == "list-unsubscribe=one-click"
+        and bool(unsubscribe_urls)
     )
 
     authentication = _parse_authentication_results(
-        [str(value) for value in message.get_all("Authentication-Results", [])])
-
-    sender_domain = sender.domain if sender else ""
+        list(_header_values(normalized, "authentication-results"))
+    )
     warnings = _build_warnings(
         sender_domain=sender_domain,
         unsubscribe_urls=unsubscribe_urls,
@@ -72,17 +96,61 @@ def analyze_email_file(path: Path) -> EmailSummary:
     )
 
     return EmailSummary(
-        sender_name=sender.display_name if sender else "",
-        sender_email=sender.addr_spec if sender else "",
+        sender_name=sender_name,
+        sender_email=sender_email,
         sender_domain=sender_domain,
-        subject=str(message["Subject"] or ""),
-        list_id=_extract_list_id(str(message["List-ID"] or "")),
+        subject=_decode_header_value(
+            _first_header(normalized, "subject")
+        ).strip(),
+        list_id=_extract_list_id(
+            _first_header(normalized, "list-id")
+        ),
         unsubscribe_urls=unsubscribe_urls,
         unsubscribe_mailtos=unsubscribe_mailtos,
         one_click_unsubscribe=one_click_unsubscribe,
         authentication=authentication,
         warnings=warnings,
     )
+
+
+def _normalize_headers(
+    headers: Iterable[tuple[str, str]],
+) -> dict[str, list[str]]:
+    normalized: dict[str, list[str]] = {}
+
+    for name, value in headers:
+        normalized.setdefault(name.strip().lower(), []).append(value)
+
+    return normalized
+
+
+def _header_values(
+    headers: Mapping[str, list[str]],
+    name: str,
+) -> tuple[str, ...]:
+    return tuple(headers.get(name, ()))
+
+
+def _first_header(
+    headers: Mapping[str, list[str]],
+    name: str,
+) -> str:
+    values = _header_values(headers, name)
+    return values[0] if values else ""
+
+
+def _decode_header_value(value: str) -> str:
+    try:
+        return str(make_header(decode_header(value)))
+    except (LookupError, UnicodeDecodeError):
+        return value
+
+
+def _extract_domain(email_address: str) -> str:
+    if "@" not in email_address:
+        return ""
+
+    return email_address.rsplit("@", 1)[1].strip().lower().rstrip(".")
 
 
 def _extract_angle_values(header_value: str) -> tuple[str, ...]:
