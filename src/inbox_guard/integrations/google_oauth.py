@@ -2,12 +2,15 @@
 
 import base64
 import hashlib
+import json
 import secrets
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, urlopen
 
 GMAIL_METADATA_SCOPE = "https://www.googleapis.com/auth/gmail.metadata"
 
@@ -62,6 +65,89 @@ class GoogleOAuthTransport(Protocol):
     ) -> Mapping[str, Any]:
         ...
 
+
+class UrllibGoogleOAuthTransport:
+    """Transporte HTTP real para os endpoints OAuth do Google."""
+
+    def __init__(
+        self,
+        *,
+        opener: Callable[..., Any] = urlopen,
+        timeout_seconds: float = 15,
+        max_response_bytes: int = 100_000,
+    ) -> None:
+        if timeout_seconds <= 0:
+            raise ValueError("timeout_seconds deve ser positivo.")
+        if max_response_bytes < 1:
+            raise ValueError("max_response_bytes deve ser positivo.")
+
+        self._opener = opener
+        self._timeout_seconds = timeout_seconds
+        self._max_response_bytes = max_response_bytes
+
+    def post_form(
+        self,
+        url: str,
+        *,
+        data: Mapping[str, str],
+        headers: Mapping[str, str],
+    ) -> Mapping[str, Any]:
+        _validate_google_oauth_url(url)
+
+        body = urlencode(data).encode("utf-8")
+        request = Request(
+            url,
+            data=body,
+            headers={
+                **headers,
+                "Accept": "application/json",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-Agent": "InboxGuard/0.1",
+            },
+            method="POST",
+        )
+
+        try:
+            with self._opener(
+                request,
+                timeout=self._timeout_seconds,
+            ) as response:
+                payload = response.read(self._max_response_bytes + 1)
+        except HTTPError as error:
+            raise GoogleOAuthError(
+                f"OAuth do Google respondeu HTTP {error.code}.",
+                status_code=error.code,
+            ) from None
+        except URLError:
+            raise GoogleOAuthError(
+                "Falha de rede ao falar com o OAuth do Google."
+            ) from None
+        except TimeoutError:
+            raise GoogleOAuthError(
+                "Tempo esgotado ao falar com o OAuth do Google."
+            ) from None
+
+        if len(payload) > self._max_response_bytes:
+            raise GoogleOAuthError(
+                "OAuth do Google retornou resposta muito grande."
+            )
+
+        if not payload.strip():
+            return {}
+
+        try:
+            parsed = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise GoogleOAuthError(
+                "OAuth do Google retornou JSON inválido."
+            ) from None
+
+        if not isinstance(parsed, dict):
+            raise GoogleOAuthError(
+                "OAuth do Google retornou formato inesperado."
+            )
+
+        return parsed
 
 def generate_state() -> str:
     """Gera um state aleatório para uma tentativa de autorização."""
@@ -263,3 +349,17 @@ def _positive_int(value: Any) -> int:
         )
 
     return value
+
+def _validate_google_oauth_url(url: str) -> None:
+    parsed = urlsplit(url)
+
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "oauth2.googleapis.com"
+        or parsed.path not in {"/token", "/revoke"}
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise GoogleOAuthError("URL não permitida para o OAuth do Google.")

@@ -1,3 +1,6 @@
+import io
+import json
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -7,6 +10,7 @@ from inbox_guard.integrations.google_oauth import (
     GoogleOAuthClient,
     GoogleOAuthConfig,
     GoogleOAuthError,
+    UrllibGoogleOAuthTransport,
     code_challenge_for_verifier,
 )
 
@@ -159,3 +163,110 @@ def test_token_response_rejects_broader_scope() -> None:
 
     with pytest.raises(GoogleOAuthError, match="escopo"):
         client.refresh_access_token("refresh-ficticio")
+
+
+class FakeHttpResponse:
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        return None
+
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            return self._payload
+        return self._payload[:size]
+
+
+def test_urllib_oauth_transport_posts_form_without_secret_in_url() -> None:
+    captured = {}
+
+    def fake_opener(request, timeout):
+        captured["url"] = request.full_url
+        captured["method"] = request.get_method()
+        captured["timeout"] = timeout
+        captured["content_type"] = request.get_header("Content-type")
+        captured["body"] = parse_qs(request.data.decode())
+        return FakeHttpResponse(
+            json.dumps({"access_token": "access-ficticio"}).encode()
+        )
+
+    transport = UrllibGoogleOAuthTransport(
+        opener=fake_opener,
+        timeout_seconds=7,
+    )
+
+    data = transport.post_form(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "client_secret": "segredo-ficticio",
+            "grant_type": "refresh_token",
+            "refresh_token": "refresh-ficticio",
+        },
+        headers={"Accept": "application/json"},
+    )
+
+    assert data == {"access_token": "access-ficticio"}
+    assert captured["method"] == "POST"
+    assert captured["timeout"] == 7
+    assert captured["content_type"] == "application/x-www-form-urlencoded"
+    assert captured["body"]["client_secret"] == ["segredo-ficticio"]
+    assert captured["body"]["refresh_token"] == ["refresh-ficticio"]
+    assert "segredo-ficticio" not in captured["url"]
+    assert "refresh-ficticio" not in captured["url"]
+
+
+def test_urllib_oauth_transport_rejects_non_google_url() -> None:
+    transport = UrllibGoogleOAuthTransport(
+        opener=lambda request, timeout: None
+    )
+
+    with pytest.raises(GoogleOAuthError, match="URL não permitida"):
+        transport.post_form(
+            "https://evil.example/token",
+            data={"client_secret": "segredo-ficticio"},
+            headers={},
+        )
+
+
+def test_urllib_oauth_transport_accepts_empty_revoke_response() -> None:
+    def fake_opener(request, timeout):
+        return FakeHttpResponse(b"")
+
+    transport = UrllibGoogleOAuthTransport(opener=fake_opener)
+
+    data = transport.post_form(
+        "https://oauth2.googleapis.com/revoke",
+        data={"token": "refresh-ficticio"},
+        headers={},
+    )
+
+    assert data == {}
+
+
+def test_urllib_oauth_transport_hides_http_error_body() -> None:
+    def fake_opener(request, timeout):
+        raise HTTPError(
+            request.full_url,
+            400,
+            "Bad Request",
+            hdrs=None,
+            fp=io.BytesIO(b"detalhe sensivel segredo-ficticio"),
+        )
+
+    transport = UrllibGoogleOAuthTransport(opener=fake_opener)
+
+    with pytest.raises(GoogleOAuthError) as error:
+        transport.post_form(
+            "https://oauth2.googleapis.com/token",
+            data={"client_secret": "segredo-ficticio"},
+            headers={},
+        )
+
+    assert error.value.status_code == 400
+    assert "400" in str(error.value)
+    assert "segredo-ficticio" not in str(error.value)
+    assert "detalhe sensivel" not in str(error.value)
