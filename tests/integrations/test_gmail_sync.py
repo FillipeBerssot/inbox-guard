@@ -28,7 +28,13 @@ class FakeGmailClient:
         return self.messages
 
 
-def _message(message_id, sender, subject, list_id=None):
+def _message(
+        message_id, 
+        sender,
+        subject, 
+        list_id=None,
+        internal_date_ms=1_800_000_000_000,
+    ):
     headers = [
         ("From", sender),
         ("Subject", subject),
@@ -56,7 +62,7 @@ def _message(message_id, sender, subject, list_id=None):
         message_id=message_id,
         thread_id=f"conversa-{message_id}",
         label_ids=("INBOX",),
-        internal_date_ms=1_800_000_000_000,
+        internal_date_ms=internal_date_ms,
         summary=analyze_headers(headers),
     )
 
@@ -121,3 +127,33 @@ def test_fetch_gmail_groups_rejects_invalid_period():
             clock=lambda: 1_800_000_000,
             days=0,
         )
+
+
+
+def test_fetch_gmail_groups_uses_newest_message_as_representative():
+    messages = (
+        _message(
+            "m-nova",
+            "Loja Exemplo <ofertas@loja.example>",
+            "Oferta nova",
+            "ofertas.loja.example",
+            internal_date_ms=2_000,
+        ),
+        _message(
+            "m-antiga",
+            "Loja Exemplo <ofertas@loja.example>",
+            "Oferta antiga",
+            "ofertas.loja.example",
+            internal_date_ms=1_000,
+        ),
+    )
+
+    groups = fetch_gmail_groups(
+        token_provider=FakeTokenProvider(),
+        gmail_client_factory=lambda provider: FakeGmailClient(messages),
+        clock=lambda: 1_800_000_000,
+    )
+
+    assert len(groups) == 1
+    assert groups[0].representative_summary.subject == "Oferta nova"
+    assert groups[0].subjects == ("Oferta antiga", "Oferta nova")

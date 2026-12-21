@@ -65,5 +65,9 @@ def fetch_gmail_groups(
         since_ms=since_ms,
         page_size=min(100, limit),
     )
-    summaries = [message.summary for message in messages]
+    ordered_messages = sorted(
+        messages,
+        key=lambda message: message.internal_date_ms,
+    )
+    summaries = [message.summary for message in ordered_messages]
     return group_summaries(summaries, account_id="gmail")
