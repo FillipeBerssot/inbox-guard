@@ -29,9 +29,9 @@ class FakeGmailClient:
 
 
 def _message(
-        message_id, 
+        message_id,
         sender,
-        subject, 
+        subject,
         list_id=None,
         internal_date_ms=1_800_000_000_000,
     ):
