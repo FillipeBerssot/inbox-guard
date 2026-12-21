@@ -14,9 +14,22 @@ from inbox_guard.domain.queue import ReviewItem, build_review_queue
 from inbox_guard.domain.review import SenderGroup, SenderKey
 from inbox_guard.domain.unsubscribe import (
     UnsubscribeMethod,
+    UnsubscribePlan,
     plan_unsubscribe,
 )
-from inbox_guard.storage.decision_store import DecisionStore, ReviewDecision
+from inbox_guard.integrations.unsubscribe_executor import (
+    ExecutionStatus,
+    OneClickTransport,
+    execute_one_click,
+)
+from inbox_guard.storage.decision_store import (
+    DecisionStore,
+    ReviewDecision,
+)
+from inbox_guard.storage.execution_store import (
+    ExecutionStore,
+    StoredExecution,
+)
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
@@ -39,7 +52,9 @@ DECISION_LABELS = {
 WARNING_LABELS = {
     "authentication_failed": "Autenticação falhou",
     "insecure_unsubscribe_url": "URL de descadastro insegura",
-    "unsubscribe_domain_mismatch": "Domínio de descadastro diferente",
+    "unsubscribe_domain_mismatch": (
+        "Domínio de descadastro diferente"
+    ),
 }
 
 UNSUBSCRIBE_METHOD_LABELS = {
@@ -50,6 +65,17 @@ UNSUBSCRIBE_METHOD_LABELS = {
     UnsubscribeMethod.UNAVAILABLE: (
         "Sem mecanismo de descadastro"
     ),
+}
+
+EXECUTION_REASON_LABELS = {
+    "request_accepted": "pedido aceito pelo servidor",
+    "http_error": "erro HTTP",
+    "redirect_not_allowed": "redirect não permitido",
+    "network_error": "erro de rede",
+    "dns_error": "erro de DNS",
+    "timeout": "tempo esgotado",
+    "unsafe_target": "destino inseguro",
+    "not_one_click": "não é one-click",
 }
 
 DASHBOARD_TEMPLATE = """
@@ -98,18 +124,55 @@ DASHBOARD_TEMPLATE = """
   <h1>Inbox Guard</h1>
   <p>
     Revise cada remetente e escolha manualmente o que fazer.
-    Nesta etapa, os botões apenas registram sua decisão localmente;
-    nenhum descadastro ou bloqueio é executado ainda.
+    Marcar para descadastrar apenas registra sua decisão.
+    A execução one-click só acontece depois da confirmação abaixo.
   </p>
 
   <section class="card">
-  <h2>Resumo dos métodos de descadastro</h2>
-  <ul>
-    {% for label, count in method_summary %}
-      <li>{{ label }}: {{ count }}</li>
-    {% endfor %}
-  </ul>
-</section>
+    <h2>Resumo dos métodos de descadastro</h2>
+    <ul>
+      {% for label, count in method_summary %}
+        <li>{{ label }}: {{ count }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Prontos para executar ({{ ready_items|length }})</h2>
+
+    {% if ready_items %}
+      <p>
+        Confira a lista. Ao confirmar, o Inbox Guard enviará
+        o pedido oficial one-click somente para estes remetentes.
+      </p>
+      <ul>
+        {% for item in ready_items %}
+          <li>
+            {{ item.sender_name or item.sender_email }}
+            — {{ item.sender_email }}
+            {% if item.list_id %}
+              — lista {{ item.list_id }}
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+
+      {% if execution_enabled %}
+        <form method="post"
+              action="/unsubscribe/execute-selected">
+          <input type="hidden" name="csrf_token"
+                 value="{{ csrf_token }}">
+          <button type="submit">
+            Confirmar e executar {{ ready_items|length }} descadastro(s)
+          </button>
+        </form>
+      {% else %}
+        <p>A execução está desativada neste modo.</p>
+      {% endif %}
+    {% else %}
+      <p>Nenhum descadastro one-click aguardando confirmação.</p>
+    {% endif %}
+  </section>
 
   {% if not items %}
     <p>Nenhum remetente para revisar.</p>
@@ -132,6 +195,10 @@ DASHBOARD_TEMPLATE = """
       <p>
         Método de descadastro: {{ item.unsubscribe_method_label }}
       </p>
+
+      {% if item.execution_label %}
+        <p><strong>{{ item.execution_label }}</strong></p>
+      {% endif %}
 
       {% if item.warnings %}
         <div class="warnings">
@@ -182,6 +249,8 @@ def create_app(
     *,
     decision_store: DecisionStore,
     groups_provider: Callable[[], Iterable[SenderGroup]],
+    execution_store: ExecutionStore | None = None,
+    one_click_transport: OneClickTransport | None = None,
     csrf_token: str | None = None,
 ) -> FastAPI:
     """Cria o aplicativo web local do Inbox Guard."""
@@ -227,8 +296,31 @@ def create_app(
             groups_provider(),
             decision_store.list_decisions(),
         )
+        executions = (
+            execution_store.list_executions()
+            if execution_store is not None
+            else {}
+        )
+        ready = _ready_items(queue, executions)
         html = template.render(
-            items=[_item_view(item) for item in queue],
+            items=[
+                _item_view(
+                    item,
+                    executions.get(item.group.key),
+                )
+                for item in queue
+            ],
+            ready_items=[
+                _item_view(
+                    item,
+                    executions.get(item.group.key),
+                )
+                for item, _plan in ready
+            ],
+            execution_enabled=(
+                execution_store is not None
+                and one_click_transport is not None
+            ),
             method_summary=_method_summary(queue),
             decisions=list(ReviewDecision),
             decision_labels=DECISION_LABELS,
@@ -277,7 +369,101 @@ def create_app(
 
         return RedirectResponse(url="/", status_code=303)
 
+    @app.post("/unsubscribe/execute-selected")
+    def execute_selected(
+        csrf_token_value: Annotated[
+            str,
+            Form(alias="csrf_token"),
+        ],
+    ) -> RedirectResponse:
+        if not secrets.compare_digest(
+            csrf_token_value,
+            expected_csrf_token,
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Token CSRF inválido.",
+            )
+
+        if execution_store is None or one_click_transport is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Execução desativada neste modo.",
+            )
+
+        queue = build_review_queue(
+            groups_provider(),
+            decision_store.list_decisions(),
+        )
+        executions = execution_store.list_executions()
+
+        for item, plan in _ready_items(queue, executions):
+            result = execute_one_click(
+                plan,
+                transport=one_click_transport,
+            )
+            execution_store.save_execution(
+                item.group.key,
+                method=plan.method,
+                result=result,
+            )
+
+        return RedirectResponse(url="/", status_code=303)
+
     return app
+
+
+def _ready_items(
+    queue: Iterable[ReviewItem],
+    executions: dict[SenderKey, StoredExecution],
+) -> list[tuple[ReviewItem, UnsubscribePlan]]:
+    """Seleciona somente one-click marcados e ainda não aceitos."""
+    ready: list[tuple[ReviewItem, UnsubscribePlan]] = []
+
+    for item in queue:
+        if item.decision is not ReviewDecision.UNSUBSCRIBE:
+            continue
+
+        plan = plan_unsubscribe(item.group)
+        if plan.method is not UnsubscribeMethod.ONE_CLICK_POST:
+            continue
+
+        execution = executions.get(item.group.key)
+        if (
+            execution is not None
+            and execution.result.status is ExecutionStatus.ACCEPTED
+        ):
+            continue
+
+        ready.append((item, plan))
+
+    return ready
+
+
+def _execution_label(
+    execution: StoredExecution | None,
+) -> str | None:
+    if execution is None:
+        return None
+
+    result = execution.result
+    reason = EXECUTION_REASON_LABELS.get(
+        result.reason,
+        result.reason,
+    )
+    code = (
+        f" (HTTP {result.status_code})"
+        if result.status_code is not None
+        else ""
+    )
+
+    if result.status is ExecutionStatus.ACCEPTED:
+        return f"Pedido de descadastro aceito{code}."
+
+    if result.status is ExecutionStatus.FAILED:
+        return f"Última tentativa falhou: {reason}{code}."
+
+    return f"Descadastro não executável: {reason}{code}."
 
 
 def _method_summary(
@@ -293,7 +479,10 @@ def _method_summary(
     ]
 
 
-def _item_view(item: ReviewItem) -> dict[str, object]:
+def _item_view(
+    item: ReviewItem,
+    execution: StoredExecution | None = None,
+) -> dict[str, object]:
     """Prepara os dados de um item para o template."""
     group = item.group
     representative = group.representative_summary
@@ -310,8 +499,9 @@ def _item_view(item: ReviewItem) -> dict[str, object]:
         "decision": item.decision,
         "decision_label": DECISION_LABELS[item.decision],
         "unsubscribe_method_label": UNSUBSCRIBE_METHOD_LABELS[
-          unsubscribe_plan.method
-      ],
+            unsubscribe_plan.method
+        ],
+        "execution_label": _execution_label(execution),
         "warnings": [
             WARNING_LABELS.get(warning, warning)
             for warning in representative.warnings
