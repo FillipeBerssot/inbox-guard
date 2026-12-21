@@ -1,0 +1,38 @@
+PYTHON := .venv/bin/python
+
+.DEFAULT_GOAL := help
+
+.PHONY: help install lint format test check demo analyze
+
+help:
+	@printf '%s\n' \
+		'Comandos do Inbox Guard:' \
+		'  make install  Instala o projeto e as dependências de desenvolvimento' \
+		'  make lint     Verifica o código com Ruff' \
+		'  make format   Formata e corrige imports com Ruff' \
+		'  make test     Executa os testes' \
+		'  make check    Executa lint e testes' \
+		'  make demo     Inicia o painel de demonstração local' \
+		'  make analyze FILE=caminho/email.eml'
+
+install:
+	$(PYTHON) -m pip install -e ".[dev]"
+
+lint:
+	$(PYTHON) -m ruff check src tests
+
+format:
+	$(PYTHON) -m ruff format src tests
+	$(PYTHON) -m ruff check --fix src tests
+
+test:
+	$(PYTHON) -m pytest
+
+check: lint test
+
+demo:
+	$(PYTHON) -m inbox_guard.server
+
+analyze:
+	@test -n "$(FILE)" || (echo 'Uso: make analyze FILE=caminho/email.eml'; exit 2)
+	$(PYTHON) -m inbox_guard "$(FILE)"
