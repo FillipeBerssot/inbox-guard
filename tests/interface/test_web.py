@@ -60,6 +60,11 @@ def test_dashboard_shows_queue_without_token_or_raw_html(
     assert "default-src 'none'" in response.headers[
         "content-security-policy"
     ]
+    assert "Automático one-click: 1" in response.text
+    assert "Manual pela web: 0" in response.text
+    assert "Manual por e-mail: 0" in response.text
+    assert "Bloqueado por suspeita: 0" in response.text
+    assert "Sem mecanismo de descadastro: 1" in response.text
 
 
 def test_dashboard_rejects_unknown_host(tmp_path: Path) -> None:

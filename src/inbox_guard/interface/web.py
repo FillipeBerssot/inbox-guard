@@ -1,6 +1,7 @@
 """Painel web local para revisão manual de remetentes."""
 
 import secrets
+from collections import Counter
 from collections.abc import Callable, Iterable
 from typing import Annotated
 
@@ -100,6 +101,15 @@ DASHBOARD_TEMPLATE = """
     Nesta etapa, os botões apenas registram sua decisão localmente;
     nenhum descadastro ou bloqueio é executado ainda.
   </p>
+
+  <section class="card">
+  <h2>Resumo dos métodos de descadastro</h2>
+  <ul>
+    {% for label, count in method_summary %}
+      <li>{{ label }}: {{ count }}</li>
+    {% endfor %}
+  </ul>
+</section>
 
   {% if not items %}
     <p>Nenhum remetente para revisar.</p>
@@ -219,6 +229,7 @@ def create_app(
         )
         html = template.render(
             items=[_item_view(item) for item in queue],
+            method_summary=_method_summary(queue),
             decisions=list(ReviewDecision),
             decision_labels=DECISION_LABELS,
             csrf_token=expected_csrf_token,
@@ -267,6 +278,19 @@ def create_app(
         return RedirectResponse(url="/", status_code=303)
 
     return app
+
+
+def _method_summary(
+    queue: Iterable[ReviewItem],
+) -> list[tuple[str, int]]:
+    """Conta quantos grupos usam cada método de descadastro."""
+    counts = Counter(
+        plan_unsubscribe(item.group).method for item in queue
+    )
+    return [
+        (label, counts[method])
+        for method, label in UNSUBSCRIBE_METHOD_LABELS.items()
+    ]
 
 
 def _item_view(item: ReviewItem) -> dict[str, object]:
