@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 from inbox_guard.domain.analyzer import analyze_email_file
@@ -24,5 +25,29 @@ def test_classifies_transactional_or_unknown_email() -> None:
 
 def test_classifies_suspicious_email() -> None:
     summary = analyze_email_file(FIXTURES_DIR / "suspicious_marketing.eml")
+
+    assert classify_summary(summary) is EmailCategory.SUSPICIOUS
+
+def test_classifies_authenticated_other_domain_as_marketing() -> None:
+    summary = replace(
+        analyze_email_file(FIXTURES_DIR / "marketing_one_click.eml"),
+        warnings=("unsubscribe_domain_mismatch",),
+    )
+
+    assert classify_summary(summary) is EmailCategory.MARKETING
+
+
+def test_classifies_other_domain_without_dmarc_as_suspicious() -> None:
+    original = analyze_email_file(
+        FIXTURES_DIR / "marketing_one_click.eml"
+    )
+    summary = replace(
+        original,
+        authentication=replace(
+            original.authentication,
+            dmarc=None,
+        ),
+        warnings=("unsubscribe_domain_mismatch",),
+    )
 
     assert classify_summary(summary) is EmailCategory.SUSPICIOUS

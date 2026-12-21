@@ -89,3 +89,65 @@ def test_plan_reports_unavailable_without_mechanism():
     assert plan.method is UnsubscribeMethod.UNAVAILABLE
     assert plan.target is None
     assert plan.reason == "no_unsubscribe_mechanism"
+
+def test_plan_allows_authenticated_one_click_on_other_domain():
+    summary = replace(
+        analyze_email_file(
+            FIXTURES_DIR / "marketing_one_click.eml"
+        ),
+        unsubscribe_urls=(
+            "https://descadastro.example.net/unsubscribe"
+            "?token=ficticio-001",
+        ),
+        warnings=("unsubscribe_domain_mismatch",),
+    )
+
+    plan = plan_unsubscribe(_group(summary))
+
+    assert plan.method is UnsubscribeMethod.ONE_CLICK_POST
+    assert plan.target == (
+        "https://descadastro.example.net/unsubscribe"
+        "?token=ficticio-001"
+    )
+
+
+def test_plan_uses_manual_web_on_other_domain_without_one_click():
+    summary = replace(
+        analyze_email_file(
+            FIXTURES_DIR / "marketing_one_click.eml"
+        ),
+        one_click_unsubscribe=False,
+        unsubscribe_urls=(
+            "https://descadastro.example.net/unsubscribe"
+            "?token=ficticio-001",
+        ),
+        unsubscribe_mailtos=(),
+        warnings=("unsubscribe_domain_mismatch",),
+    )
+
+    plan = plan_unsubscribe(_group(summary))
+
+    assert plan.method is UnsubscribeMethod.MANUAL_WEB
+
+
+def test_plan_blocks_other_domain_without_dmarc_pass():
+    original = analyze_email_file(
+        FIXTURES_DIR / "marketing_one_click.eml"
+    )
+    summary = replace(
+        original,
+        unsubscribe_urls=(
+            "https://descadastro.example.net/unsubscribe"
+            "?token=ficticio-001",
+        ),
+        authentication=replace(
+            original.authentication,
+            dmarc=None,
+        ),
+        warnings=("unsubscribe_domain_mismatch",),
+    )
+
+    plan = plan_unsubscribe(_group(summary))
+
+    assert plan.method is UnsubscribeMethod.BLOCKED_SUSPICIOUS
+    assert plan.target is None

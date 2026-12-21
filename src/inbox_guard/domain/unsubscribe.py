@@ -30,8 +30,25 @@ class UnsubscribePlan:
 def plan_unsubscribe(group: SenderGroup) -> UnsubscribePlan:
     """Escolhe o método sem acessar rede nem executar descadastro."""
     summary = group.representative_summary
+    warnings = set(summary.warnings)
+    domain_mismatch = (
+        "unsubscribe_domain_mismatch" in warnings
+    )
+    serious_warnings = warnings - {
+        "unsubscribe_domain_mismatch"
+    }
 
-    if group.category is EmailCategory.SUSPICIOUS or summary.warnings:
+    if serious_warnings or (
+        group.category is EmailCategory.SUSPICIOUS
+        and not domain_mismatch
+    ):
+        return UnsubscribePlan(
+            method=UnsubscribeMethod.BLOCKED_SUSPICIOUS,
+            target=None,
+            reason="suspicious_sender",
+        )
+
+    if domain_mismatch and summary.authentication.dmarc != "pass":
         return UnsubscribePlan(
             method=UnsubscribeMethod.BLOCKED_SUSPICIOUS,
             target=None,
@@ -41,6 +58,7 @@ def plan_unsubscribe(group: SenderGroup) -> UnsubscribePlan:
     safe_url = _first_safe_https_url(
         summary.unsubscribe_urls,
         sender_domain=summary.sender_domain,
+        allow_other_domain=domain_mismatch,
     )
     if safe_url is not None:
         if summary.one_click_unsubscribe:
@@ -81,6 +99,7 @@ def _first_safe_https_url(
     urls: tuple[str, ...],
     *,
     sender_domain: str,
+    allow_other_domain: bool = False,
 ) -> str | None:
     for url in urls:
         parsed = urlsplit(url)
@@ -89,7 +108,10 @@ def _first_safe_https_url(
             continue
         if not hostname or parsed.username or parsed.password:
             continue
-        if _is_same_domain_or_subdomain(hostname, sender_domain):
+        if allow_other_domain or _is_same_domain_or_subdomain(
+            hostname,
+            sender_domain,
+        ):
             return url
     return None
 

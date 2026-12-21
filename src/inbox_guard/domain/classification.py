@@ -15,7 +15,18 @@ class EmailCategory(StrEnum):
 
 def classify_summary(summary: EmailSummary) -> EmailCategory:
     """Classifica um resumo sem executar nenhuma ação."""
-    if summary.warnings:
+    warnings = set(summary.warnings)
+    serious_warnings = warnings - {
+        "unsubscribe_domain_mismatch"
+    }
+
+    if serious_warnings:
+        return EmailCategory.SUSPICIOUS
+
+    if (
+        "unsubscribe_domain_mismatch" in warnings
+        and summary.authentication.dmarc != "pass"
+    ):
         return EmailCategory.SUSPICIOUS
 
     has_list = summary.list_id is not None
