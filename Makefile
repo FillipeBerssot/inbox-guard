@@ -2,7 +2,7 @@ PYTHON := .venv/bin/python
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install lint format test check demo analyze connect-google gmail real
+.PHONY: help install lint format test check demo analyze connect-google connect-microsoft gmail real
 
 help:
 	@printf '%s\n' \
@@ -15,6 +15,7 @@ help:
 		'  make demo     Inicia o painel de demonstração local' \
 		'  make analyze FILE=caminho/email.eml'\
 		'  make connect-google  Conecta a conta Google usando o cofre do sistema' \
+		'  make connect-microsoft  Conecta a conta Microsoft usando o cofre do sistema' \
 		'  make gmail           Inicia o painel com metadados reais do Gmail'\
 		'  make real            Inicia o painel com Gmail e Outlook/Hotmail'
 
@@ -48,3 +49,5 @@ gmail:
 
 real:
 	$(PYTHON) -m inbox_guard.interface.server --real
+connect-microsoft:
+	$(PYTHON) -m inbox_guard.interface.microsoft_setup
