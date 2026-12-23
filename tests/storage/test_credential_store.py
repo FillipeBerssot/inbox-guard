@@ -7,10 +7,15 @@ from inbox_guard.integrations.google_oauth import (
     GoogleOAuthConfig,
     OAuthTokens,
 )
+from inbox_guard.integrations.microsoft_oauth import (
+    MICROSOFT_OAUTH_SCOPE,
+    MicrosoftOAuthConfig,
+)
 from inbox_guard.storage.credential_store import (
     CredentialStoreError,
     KeyringCredentialStore,
     StoredGoogleCredentials,
+    StoredMicrosoftCredentials,
 )
 
 
@@ -44,6 +49,20 @@ def _credentials() -> StoredGoogleCredentials:
             refresh_token="refresh-ficticio",
             expires_at=4600,
             scope=GMAIL_METADATA_SCOPE,
+        ),
+        account_email="fillipe@example.com",
+    )
+
+def _microsoft_credentials() -> StoredMicrosoftCredentials:
+    return StoredMicrosoftCredentials(
+        config=MicrosoftOAuthConfig(
+            client_id="client-id-microsoft-ficticio",
+        ),
+        tokens=OAuthTokens(
+            access_token="access-microsoft-ficticio",
+            refresh_token="refresh-microsoft-ficticio",
+            expires_at=4600,
+            scope=MICROSOFT_OAUTH_SCOPE,
         ),
         account_email="fillipe@example.com",
     )
@@ -101,3 +120,55 @@ def test_credential_store_rejects_broader_scope() -> None:
 
     with pytest.raises(CredentialStoreError, match="escopo"):
         store.load_google_credentials()
+
+def test_microsoft_credentials_use_separate_keyring_item() -> None:
+    backend = FakeKeyringBackend()
+    store = KeyringCredentialStore(backend=backend)
+
+    store.save_google_credentials(_credentials())
+    store.save_microsoft_credentials(_microsoft_credentials())
+
+    assert store.load_google_credentials() == _credentials()
+    assert store.load_microsoft_credentials() == _microsoft_credentials()
+    assert set(backend.values) == {
+        ("inbox-guard", "google-oauth"),
+        ("inbox-guard", "microsoft-oauth"),
+    }
+
+    raw = json.loads(
+        backend.values[("inbox-guard", "microsoft-oauth")]
+    )
+    assert raw["version"] == 1
+    assert raw["config"] == {
+        "client_id": "client-id-microsoft-ficticio",
+    }
+
+
+def test_delete_microsoft_credentials_keeps_google() -> None:
+    backend = FakeKeyringBackend()
+    store = KeyringCredentialStore(backend=backend)
+
+    store.save_google_credentials(_credentials())
+    store.save_microsoft_credentials(_microsoft_credentials())
+    store.delete_microsoft_credentials()
+    store.delete_microsoft_credentials()
+
+    assert store.load_microsoft_credentials() is None
+    assert store.load_google_credentials() == _credentials()
+
+
+def test_microsoft_credential_store_rejects_broader_scope() -> None:
+    backend = FakeKeyringBackend()
+    store = KeyringCredentialStore(backend=backend)
+    store.save_microsoft_credentials(_microsoft_credentials())
+
+    raw = json.loads(
+        backend.values[("inbox-guard", "microsoft-oauth")]
+    )
+    raw["tokens"]["scope"] = (
+        "offline_access https://graph.microsoft.com/Mail.Read"
+    )
+    backend.values[("inbox-guard", "microsoft-oauth")] = json.dumps(raw)
+
+    with pytest.raises(CredentialStoreError, match="escopo"):
+        store.load_microsoft_credentials()
