@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 from inbox_guard.domain.analyzer import analyze_email_file
@@ -66,3 +67,25 @@ def test_grouping_ignores_sender_and_list_case() -> None:
     assert groups[0].message_count == 2
     assert groups[0].key.sender_email == "ofertas@loja.example"
     assert groups[0].key.list_id == "ofertas.loja.example"
+
+
+def test_group_keeps_latest_received_message_date() -> None:
+    marketing = analyze_email_file(
+        FIXTURES_DIR / "marketing_one_click.eml"
+    )
+    older = replace(
+        marketing,
+        received_at=datetime(2026, 12, 20, 10, tzinfo=UTC),
+    )
+    newer = replace(
+        marketing,
+        received_at=datetime(2026, 12, 22, 10, tzinfo=UTC),
+    )
+
+    groups = group_summaries(
+        [newer, marketing, older],
+        account_id="offline",
+    )
+
+    assert len(groups) == 1
+    assert groups[0].latest_message_at == newer.received_at

@@ -1,5 +1,6 @@
 import io
 import json
+from datetime import UTC, datetime
 from urllib.error import HTTPError
 
 import pytest
@@ -58,6 +59,10 @@ def test_parse_gmail_message_metadata() -> None:
     assert message.thread_id == "conversa-001"
     assert message.label_ids == ("INBOX", "CATEGORY_PROMOTIONS")
     assert message.internal_date_ms == 1766323200000
+    assert message.summary.received_at == datetime.fromtimestamp(
+    1766323200,
+    tz=UTC,
+    )
     assert message.summary.sender_email == "ofertas@loja.example"
     assert message.summary.list_id == "ofertas.loja.example"
     assert message.summary.one_click_unsubscribe is True

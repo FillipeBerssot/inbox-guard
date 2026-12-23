@@ -3,6 +3,7 @@
 import secrets
 from collections import Counter
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -10,6 +11,10 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment
 
 from inbox_guard.domain.classification import EmailCategory
+from inbox_guard.domain.monitoring import (
+    UnsubscribeMonitoringStatus,
+    evaluate_unsubscribe_monitoring,
+)
 from inbox_guard.domain.queue import ReviewItem, build_review_queue
 from inbox_guard.domain.review import SenderGroup, SenderKey
 from inbox_guard.domain.unsubscribe import (
@@ -76,6 +81,18 @@ EXECUTION_REASON_LABELS = {
     "timeout": "tempo esgotado",
     "unsafe_target": "destino inseguro",
     "not_one_click": "não é one-click",
+}
+
+MONITORING_LABELS = {
+    UnsubscribeMonitoringStatus.WAITING: (
+        "Monitorando retorno: ainda dentro da tolerância de 7 dias."
+    ),
+    UnsubscribeMonitoringStatus.RETURNED: (
+        "Remetente voltou após a tolerância de 7 dias."
+    ),
+    UnsubscribeMonitoringStatus.NO_RETURN_DETECTED: (
+        "Nenhum retorno detectado após a tolerância de 7 dias."
+    ),
 }
 
 DASHBOARD_TEMPLATE = """
@@ -200,6 +217,11 @@ DASHBOARD_TEMPLATE = """
         <p><strong>{{ item.execution_label }}</strong></p>
       {% endif %}
 
+
+      {% if item.monitoring_label %}
+        <p><strong>{{ item.monitoring_label }}</strong></p>
+      {% endif %}
+
       {% if item.warnings %}
         <div class="warnings">
           <strong>Alertas:</strong>
@@ -252,6 +274,7 @@ def create_app(
     execution_store: ExecutionStore | None = None,
     one_click_transport: OneClickTransport | None = None,
     csrf_token: str | None = None,
+    now_provider: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     """Cria o aplicativo web local do Inbox Guard."""
     app = FastAPI(
@@ -261,6 +284,9 @@ def create_app(
         openapi_url=None,
     )
     expected_csrf_token = csrf_token or secrets.token_urlsafe(32)
+    current_time_provider = now_provider or (
+    lambda: datetime.now(UTC)
+    )
     template = Environment(autoescape=True).from_string(
         DASHBOARD_TEMPLATE
     )
@@ -301,12 +327,14 @@ def create_app(
             if execution_store is not None
             else {}
         )
+        now = current_time_provider()
         ready = _ready_items(queue, executions)
         html = template.render(
             items=[
                 _item_view(
                     item,
                     executions.get(item.group.key),
+                    now=now,
                 )
                 for item in queue
             ],
@@ -314,6 +342,7 @@ def create_app(
                 _item_view(
                     item,
                     executions.get(item.group.key),
+                    now=now,
                 )
                 for item, _plan in ready
             ],
@@ -466,6 +495,25 @@ def _execution_label(
     return f"Descadastro não executável: {reason}{code}."
 
 
+def _monitoring_label(
+    group: SenderGroup,
+    execution: StoredExecution | None,
+    now: datetime | None,
+) -> str | None:
+    if (
+        execution is None
+        or execution.result.status is not ExecutionStatus.ACCEPTED
+    ):
+        return None
+
+    status = evaluate_unsubscribe_monitoring(
+        latest_message_at=group.latest_message_at,
+        executed_at=execution.executed_at,
+        now=now or datetime.now(UTC),
+    )
+    return MONITORING_LABELS[status]
+
+
 def _method_summary(
     queue: Iterable[ReviewItem],
 ) -> list[tuple[str, int]]:
@@ -482,6 +530,8 @@ def _method_summary(
 def _item_view(
     item: ReviewItem,
     execution: StoredExecution | None = None,
+    *,
+    now: datetime | None = None,
 ) -> dict[str, object]:
     """Prepara os dados de um item para o template."""
     group = item.group
@@ -502,6 +552,11 @@ def _item_view(
             unsubscribe_plan.method
         ],
         "execution_label": _execution_label(execution),
+        "monitoring_label": _monitoring_label(
+          group,
+          execution,
+          now,
+      ),
         "warnings": [
             WARNING_LABELS.get(warning, warning)
             for warning in representative.warnings

@@ -1,7 +1,9 @@
 import re
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from inbox_guard.domain.analyzer import analyze_email_file
@@ -54,17 +56,22 @@ class FakeOneClickTransport:
         self.calls.append(url)
         return self.status_code
 
-
 def make_execution_client(
     tmp_path: Path,
-) -> tuple[
+    *,
+    latest_message_at: datetime | None = None,
+    now: datetime | None = None,
+    ) -> tuple[
     TestClient,
     DecisionStore,
     ExecutionStore,
     FakeOneClickTransport,
-]:
-    marketing = analyze_email_file(
-        FIXTURES_DIR / "marketing_one_click.eml"
+    ]:
+    marketing = replace(
+        analyze_email_file(
+            FIXTURES_DIR / "marketing_one_click.eml"
+        ),
+        received_at=latest_message_at,
     )
     transactional = analyze_email_file(
         FIXTURES_DIR / "transactional_no_unsubscribe.eml"
@@ -83,6 +90,7 @@ def make_execution_client(
         one_click_transport=transport,
         groups_provider=lambda: groups,
         csrf_token="token-de-teste",
+        now_provider=(lambda: now) if now is not None else None,
     )
     client = TestClient(app, base_url="http://127.0.0.1")
     return client, decision_store, execution_store, transport
@@ -320,4 +328,57 @@ def test_accepted_unsubscribe_is_not_ready_again(
 
     assert "Prontos para executar (0)" in response.text
     assert "Pedido de descadastro aceito" in response.text
+    assert transport.calls == []
+
+
+
+@pytest.mark.parametrize(
+    ("latest_offset", "now_offset", "expected_label"),
+    [
+        (
+            timedelta(days=3),
+            timedelta(days=3),
+            "Monitorando retorno: ainda dentro da tolerância de 7 dias.",
+        ),
+        (
+            timedelta(days=8),
+            timedelta(days=8),
+            "Remetente voltou após a tolerância de 7 dias.",
+        ),
+        (
+            timedelta(days=-1),
+            timedelta(days=8),
+            "Nenhum retorno detectado após a tolerância de 7 dias.",
+        ),
+    ],
+)
+def test_dashboard_shows_unsubscribe_monitoring_status(
+    tmp_path: Path,
+    latest_offset: timedelta,
+    now_offset: timedelta,
+    expected_label: str,
+) -> None:
+    executed_at = datetime(2026, 12, 21, 12, tzinfo=UTC)
+    client, decision_store, execution_store, transport = (
+        make_execution_client(
+            tmp_path,
+            latest_message_at=executed_at + latest_offset,
+            now=executed_at + now_offset,
+        )
+    )
+    key = _mark_marketing_for_unsubscribe(decision_store)
+    execution_store.save_execution(
+        key,
+        method=UnsubscribeMethod.ONE_CLICK_POST,
+        result=UnsubscribeExecutionResult(
+            status=ExecutionStatus.ACCEPTED,
+            status_code=200,
+            reason="request_accepted",
+        ),
+        executed_at=executed_at,
+    )
+
+    response = client.get("/")
+
+    assert expected_label in response.text
     assert transport.calls == []

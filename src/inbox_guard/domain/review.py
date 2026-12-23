@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 
 from inbox_guard.domain.analyzer import EmailSummary
 from inbox_guard.domain.classification import EmailCategory, classify_summary
@@ -27,6 +28,7 @@ class SenderGroup:
     message_count: int
     subjects: tuple[str, ...]
     representative_summary: EmailSummary
+    latest_message_at: datetime | None = None
 
 
 def group_summaries(
@@ -66,10 +68,25 @@ def group_summaries(
                     for summary in group_summaries_list
                 ),
                 representative_summary=representative,
+                latest_message_at=_latest_message_at(
+                    group_summaries_list
+                ),
             )
         )
 
     return tuple(groups)
+
+
+def _latest_message_at(
+    summaries: list[EmailSummary],
+) -> datetime | None:
+    """Devolve a data da mensagem mais recente, se houver data."""
+    dates = [
+        summary.received_at
+        for summary in summaries
+        if summary.received_at is not None
+    ]
+    return max(dates, default=None)
 
 
 def _group_category(

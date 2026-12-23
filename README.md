@@ -35,11 +35,12 @@ O projeto está em desenvolvimento e estudo. Hoje ele já possui:
 - resumo dos métodos de descadastro e plano seguro por remetente/lista;
 - execução one-click somente para itens selecionados manualmente e confirmados em uma lista final;
 - registro local do último resultado de cada execução, sem guardar URL nem token de descadastro;
-- 99 testes automatizados.
+- monitoramento de retorno após descadastro aceito, com tolerância de 7 dias antes de sinalizar que o remetente voltou;
+- 107 testes automatizados.
 
-O fluxo one-click já foi validado com uma conta real: o pedido selecionado manualmente foi aceito pelo endpoint da empresa. Isso não garante que a empresa respeitará o descadastro, por isso remetentes aceitos ainda precisam ser observados.
+O fluxo one-click já foi validado com uma conta real: o pedido selecionado manualmente foi aceito pelo endpoint da empresa. Isso não garante que a empresa respeitará o descadastro; por isso, o painel monitora a mensagem mais recente do mesmo remetente/lista e sinaliza retorno somente depois da tolerância de 7 dias, sem bloquear nem descadastrar de novo automaticamente.
 
-Ainda não há bloqueio real, fluxo assistido para descadastro manual pela web ou por e-mail, monitoramento automático de retorno nem integração com Hotmail/Outlook.
+Ainda não há bloqueio real, fluxo assistido para descadastro manual pela web ou por e-mail nem integração com Hotmail/Outlook. O monitoramento depende das mensagens encontradas na sincronização atual, de até 200 mensagens dos últimos 30 dias.
 
 ## Tecnologias
 

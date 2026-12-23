@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from email import policy
 from email.header import decode_header, make_header
 from email.parser import BytesParser
@@ -33,6 +34,7 @@ class EmailSummary:
     one_click_unsubscribe: bool
     authentication: AuthenticationSummary
     warnings: tuple[str, ...]
+    received_at: datetime | None = None
 
 
 def analyze_email_file(path: Path) -> EmailSummary:

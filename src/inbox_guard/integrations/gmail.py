@@ -2,7 +2,8 @@
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
@@ -267,13 +268,22 @@ def parse_gmail_message(data: Mapping[str, Any]) -> GmailMessage:
     label_ids = _label_ids(data.get("labelIds"))
     internal_date_ms = _internal_date_ms(data.get("internalDate"))
     headers = _headers(data.get("payload"))
+    received_at = (
+        datetime.fromtimestamp(internal_date_ms / 1000, tz=UTC)
+        if internal_date_ms > 0
+        else None
+    )
+    summary = replace(
+        analyze_headers(headers),
+        received_at=received_at,
+    )
 
     return GmailMessage(
         message_id=message_id,
         thread_id=thread_id,
         label_ids=label_ids,
         internal_date_ms=internal_date_ms,
-        summary=analyze_headers(headers),
+        summary=summary,
     )
 
 
