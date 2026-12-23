@@ -38,6 +38,12 @@ from inbox_guard.storage.execution_store import (
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
+ACCOUNT_LABELS = {
+    "gmail": "Gmail",
+    "outlook": "Outlook/Hotmail",
+    "demonstracao": "Demonstração",
+}
+
 CATEGORY_LABELS = {
     EmailCategory.MARKETING: "Marketing",
     EmailCategory.TRANSACTIONAL_OR_UNKNOWN: (
@@ -165,7 +171,7 @@ DASHBOARD_TEMPLATE = """
       <ul>
         {% for item in ready_items %}
           <li>
-            {{ item.sender_name or item.sender_email }}
+            {{ item.account_label }} — {{ item.sender_name or item.sender_email }}
             — {{ item.sender_email }}
             {% if item.list_id %}
               — lista {{ item.list_id }}
@@ -199,7 +205,8 @@ DASHBOARD_TEMPLATE = """
     <section class="card">
       <h2>{{ item.sender_name or item.sender_email }}</h2>
       <p class="meta">
-        {{ item.sender_email }}
+        Conta: {{ item.account_label }}
+        · {{ item.sender_email }}
         · {{ item.category_label }}
         · {{ item.message_count }} mensagem(ns)
         · decisão atual: {{ item.decision_label }}
@@ -216,7 +223,6 @@ DASHBOARD_TEMPLATE = """
       {% if item.execution_label %}
         <p><strong>{{ item.execution_label }}</strong></p>
       {% endif %}
-
 
       {% if item.monitoring_label %}
         <p><strong>{{ item.monitoring_label }}</strong></p>
@@ -285,7 +291,7 @@ def create_app(
     )
     expected_csrf_token = csrf_token or secrets.token_urlsafe(32)
     current_time_provider = now_provider or (
-    lambda: datetime.now(UTC)
+        lambda: datetime.now(UTC)
     )
     template = Environment(autoescape=True).from_string(
         DASHBOARD_TEMPLATE
@@ -540,6 +546,10 @@ def _item_view(
 
     return {
         "account_id": group.key.account_id,
+        "account_label": ACCOUNT_LABELS.get(
+            group.key.account_id,
+            group.key.account_id,
+        ),
         "sender_name": group.sender_name,
         "sender_email": group.key.sender_email,
         "list_id": group.key.list_id,
@@ -553,10 +563,10 @@ def _item_view(
         ],
         "execution_label": _execution_label(execution),
         "monitoring_label": _monitoring_label(
-          group,
-          execution,
-          now,
-      ),
+            group,
+            execution,
+            now,
+        ),
         "warnings": [
             WARNING_LABELS.get(warning, warning)
             for warning in representative.warnings

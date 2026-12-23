@@ -3,14 +3,16 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from inbox_guard.demo.demo_data import demo_groups
+from inbox_guard.domain.analyzer import analyze_headers
 from inbox_guard.domain.classification import EmailCategory
-from inbox_guard.domain.review import SenderKey
+from inbox_guard.domain.review import SenderKey, group_summaries
 from inbox_guard.interface.server import (
     DEFAULT_GMAIL_DATABASE_PATH,
     HOST,
     PORT,
     create_demo_app,
     create_gmail_app,
+    create_real_app,
 )
 from inbox_guard.storage.decision_store import (
     DecisionStore,
@@ -129,3 +131,87 @@ def test_gmail_app_enables_execution(tmp_path: Path) -> None:
     assert "Prontos para executar (1)" in response.text
     assert "Confirmar e executar 1 descadastro(s)" in response.text
     assert "A execução está desativada neste modo." not in response.text
+
+def _account_groups(account_id: str):
+    summary = analyze_headers(
+        [
+            ("From", "Loja Exemplo <ofertas@loja.example>"),
+            ("Subject", f"Oferta em {account_id}"),
+            ("List-ID", "Lista <ofertas.loja.example>"),
+            (
+                "List-Unsubscribe",
+                "<https://loja.example/unsubscribe?token=ficticio>",
+            ),
+            (
+                "List-Unsubscribe-Post",
+                "List-Unsubscribe=One-Click",
+            ),
+            (
+                "Authentication-Results",
+                "mx.example; spf=pass; dkim=pass; dmarc=pass",
+            ),
+        ]
+    )
+    return group_summaries([summary], account_id=account_id)
+
+
+def test_real_app_combines_gmail_and_outlook_with_cache(
+    tmp_path: Path,
+) -> None:
+    calls = {"gmail": 0, "outlook": 0}
+
+    def gmail_groups_provider():
+        calls["gmail"] += 1
+        return _account_groups("gmail")
+
+    def outlook_groups_provider():
+        calls["outlook"] += 1
+        return _account_groups("outlook")
+
+    app = create_real_app(
+        tmp_path / "real.db",
+        gmail_groups_provider=gmail_groups_provider,
+        outlook_groups_provider=outlook_groups_provider,
+        one_click_transport=FakeOneClickTransport(),
+    )
+    client = TestClient(app, base_url="http://127.0.0.1")
+
+    first_response = client.get("/")
+    second_response = client.get("/")
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+    assert "Conta: Gmail" in second_response.text
+    assert "Conta: Outlook/Hotmail" in second_response.text
+    assert "Oferta em gmail" in second_response.text
+    assert "Oferta em outlook" in second_response.text
+    assert calls == {"gmail": 1, "outlook": 1}
+
+
+def test_real_app_keeps_account_decisions_separate(
+    tmp_path: Path,
+) -> None:
+    database_path = tmp_path / "real.db"
+    DecisionStore(database_path).save_decision(
+        SenderKey(
+            account_id="outlook",
+            sender_email="ofertas@loja.example",
+            list_id="ofertas.loja.example",
+        ),
+        ReviewDecision.UNSUBSCRIBE,
+    )
+
+    app = create_real_app(
+        database_path,
+        gmail_groups_provider=lambda: _account_groups("gmail"),
+        outlook_groups_provider=lambda: _account_groups("outlook"),
+        one_click_transport=FakeOneClickTransport(),
+    )
+    client = TestClient(app, base_url="http://127.0.0.1")
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert "Prontos para executar (1)" in response.text
+    assert "Outlook/Hotmail — Loja Exemplo" in response.text
+    assert "Confirmar e executar 1 descadastro(s)" in response.text

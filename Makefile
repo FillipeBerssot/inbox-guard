@@ -2,7 +2,7 @@ PYTHON := .venv/bin/python
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install lint format test check demo analyze connect-google gmail
+.PHONY: help install lint format test check demo analyze connect-google gmail real
 
 help:
 	@printf '%s\n' \
@@ -15,7 +15,8 @@ help:
 		'  make demo     Inicia o painel de demonstração local' \
 		'  make analyze FILE=caminho/email.eml'\
 		'  make connect-google  Conecta a conta Google usando o cofre do sistema' \
-		'  make gmail           Inicia o painel com metadados reais do Gmail'
+		'  make gmail           Inicia o painel com metadados reais do Gmail'\
+		'  make real            Inicia o painel com Gmail e Outlook/Hotmail'
 
 install:
 	$(PYTHON) -m pip install -e ".[dev]"
@@ -44,3 +45,6 @@ connect-google:
 
 gmail:
 	$(PYTHON) -m inbox_guard.interface.server --gmail
+
+real:
+	$(PYTHON) -m inbox_guard.interface.server --real

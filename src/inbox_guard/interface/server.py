@@ -14,6 +14,11 @@ from inbox_guard.domain.review import SenderGroup
 from inbox_guard.integrations.gmail import GmailApiError
 from inbox_guard.integrations.gmail_sync import fetch_gmail_groups
 from inbox_guard.integrations.google_token_provider import GoogleTokenError
+from inbox_guard.integrations.microsoft_token_provider import (
+    MicrosoftTokenError,
+)
+from inbox_guard.integrations.outlook import OutlookApiError
+from inbox_guard.integrations.outlook_sync import fetch_outlook_groups
 from inbox_guard.integrations.unsubscribe_executor import (
     OneClickTransport,
     UrllibOneClickTransport,
@@ -27,7 +32,10 @@ HOST = "127.0.0.1"
 PORT = 8765
 DEFAULT_DATABASE_PATH = Path("data/inbox-guard-demo.db")
 DEFAULT_GMAIL_DATABASE_PATH = Path("data/inbox-guard.db")
+DEFAULT_REAL_DATABASE_PATH = DEFAULT_GMAIL_DATABASE_PATH
 CACHE_SECONDS = 300
+
+GroupsProvider = Callable[[], tuple[SenderGroup, ...]]
 
 
 class CachedGroupsProvider:
@@ -35,7 +43,7 @@ class CachedGroupsProvider:
 
     def __init__(
         self,
-        provider: Callable[[], tuple[SenderGroup, ...]],
+        provider: GroupsProvider,
         *,
         cache_seconds: int = CACHE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
@@ -69,16 +77,11 @@ def create_demo_app(
     )
 
 
-def create_gmail_app(
-    database_path: Path = DEFAULT_GMAIL_DATABASE_PATH,
-    *,
-    groups_provider: Callable[
-        [],
-        tuple[SenderGroup, ...],
-    ] = fetch_gmail_groups,
-    one_click_transport: OneClickTransport | None = None,
+def _create_real_groups_app(
+    database_path: Path,
+    groups_provider: GroupsProvider,
+    one_click_transport: OneClickTransport | None,
 ) -> FastAPI:
-    """Cria o painel com metadados reais do Gmail."""
     return create_app(
         decision_store=DecisionStore(database_path),
         execution_store=ExecutionStore(database_path),
@@ -86,6 +89,42 @@ def create_gmail_app(
             one_click_transport or UrllibOneClickTransport()
         ),
         groups_provider=CachedGroupsProvider(groups_provider),
+    )
+
+
+def create_gmail_app(
+    database_path: Path = DEFAULT_GMAIL_DATABASE_PATH,
+    *,
+    groups_provider: GroupsProvider = fetch_gmail_groups,
+    one_click_transport: OneClickTransport | None = None,
+) -> FastAPI:
+    """Cria o painel com metadados reais do Gmail."""
+    return _create_real_groups_app(
+        database_path,
+        groups_provider,
+        one_click_transport,
+    )
+
+
+def create_real_app(
+    database_path: Path = DEFAULT_REAL_DATABASE_PATH,
+    *,
+    gmail_groups_provider: GroupsProvider = fetch_gmail_groups,
+    outlook_groups_provider: GroupsProvider = fetch_outlook_groups,
+    groups_provider: GroupsProvider | None = None,
+    one_click_transport: OneClickTransport | None = None,
+) -> FastAPI:
+    """Cria o painel com Gmail e Outlook/Hotmail na mesma fila."""
+    provider = groups_provider or (
+        lambda: (
+            *gmail_groups_provider(),
+            *outlook_groups_provider(),
+        )
+    )
+    return _create_real_groups_app(
+        database_path,
+        provider,
+        one_click_transport,
     )
 
 
@@ -126,18 +165,64 @@ def run_gmail_server() -> None:
     )
 
 
+def run_real_server() -> None:
+    """Sincroniza Gmail e Outlook e executa o painel local."""
+    print("Sincronizando metadados recentes do Gmail...")
+    try:
+        gmail_groups = fetch_gmail_groups()
+    except (
+        CredentialStoreError,
+        GmailApiError,
+        GoogleTokenError,
+    ) as error:
+        print(f"Erro no Gmail: {error}")
+        return
+
+    print("Sincronizando metadados recentes do Outlook/Hotmail...")
+    try:
+        outlook_groups = fetch_outlook_groups()
+    except (
+        CredentialStoreError,
+        MicrosoftTokenError,
+        OutlookApiError,
+    ) as error:
+        print(f"Erro no Outlook/Hotmail: {error}")
+        return
+
+    groups = (*gmail_groups, *outlook_groups)
+    print(f"Gmail: {len(gmail_groups)} grupos de remetentes.")
+    print(f"Outlook/Hotmail: {len(outlook_groups)} grupos.")
+    print(f"Total: {len(groups)} grupos de remetentes.")
+    print(f"Inbox Guard disponível em http://{HOST}:{PORT}")
+    print("Pressione Ctrl+C para encerrar.")
+    uvicorn.run(
+        create_real_app(groups_provider=lambda: groups),
+        host=HOST,
+        port=PORT,
+        log_level="info",
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Executa o painel local do Inbox Guard."
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--gmail",
         action="store_true",
         help="usa metadados reais do Gmail em vez da demonstração",
     )
+    mode.add_argument(
+        "--real",
+        action="store_true",
+        help="usa metadados reais do Gmail e do Outlook/Hotmail",
+    )
     args = parser.parse_args()
 
-    if args.gmail:
+    if args.real:
+        run_real_server()
+    elif args.gmail:
         run_gmail_server()
     else:
         run_demo_server()
