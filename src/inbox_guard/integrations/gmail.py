@@ -260,15 +260,6 @@ class GmailClient:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class GmailMessage:
-    message_id: str
-    thread_id: str
-    label_ids: tuple[str, ...]
-    internal_date_ms: int
-    summary: EmailSummary
-
-
 def parse_gmail_message(data: Mapping[str, Any]) -> GmailMessage:
     """Converte uma mensagem da API do Gmail em dados do projeto."""
     message_id = _required_text(data, "id")
