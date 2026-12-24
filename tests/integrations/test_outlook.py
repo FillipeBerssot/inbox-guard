@@ -125,8 +125,8 @@ def _payload(message_id: str, received_at: str) -> dict[str, Any]:
 
 def test_outlook_client_fetches_inbox_pages() -> None:
     next_link = (
-        "https://graph.microsoft.com/v1.0/me/mailFolders/"
-        "inbox/messages?$skiptoken=abc"
+        "https://graph.microsoft.com/v1.0/me/"
+        "mailFolders('inbox')/messages?$skip=50"
     )
     transport = FakeOutlookTransport(
         [

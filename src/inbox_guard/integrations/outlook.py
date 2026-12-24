@@ -31,6 +31,11 @@ OUTLOOK_SELECT_FIELDS = (
     "internetMessageHeaders"
 )
 
+OUTLOOK_INBOX_PATHS = {
+    "/v1.0/me/mailFolders/inbox/messages",
+    "/v1.0/me/mailFolders('inbox')/messages",
+}
+
 
 class OutlookApiError(RuntimeError):
     """Erro seguro ao falar com a Microsoft Graph."""
@@ -241,8 +246,7 @@ def _validate_next_link(url: str) -> None:
     if (
         parsed.scheme != "https"
         or parsed.netloc != "graph.microsoft.com"
-        or parsed.path
-        != "/v1.0/me/mailFolders/inbox/messages"
+        or parsed.path not in OUTLOOK_INBOX_PATHS
     ):
         raise OutlookApiError(
             "Paginação do Outlook fora da Microsoft Graph."
