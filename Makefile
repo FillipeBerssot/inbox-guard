@@ -7,17 +7,17 @@ PYTHON := .venv/bin/python
 help:
 	@printf '%s\n' \
 		'Comandos do Inbox Guard:' \
-		'  make install  Instala o projeto e as dependências de desenvolvimento' \
-		'  make lint     Verifica o código com Ruff' \
-		'  make format   Formata e corrige imports com Ruff' \
-		'  make test     Executa os testes' \
-		'  make check    Executa lint e testes' \
-		'  make demo     Inicia o painel de demonstração local' \
-		'  make analyze FILE=caminho/email.eml'\
-		'  make connect-google  Conecta a conta Google usando o cofre do sistema' \
-		'  make connect-microsoft  Conecta a conta Microsoft usando o cofre do sistema' \
-		'  make gmail           Inicia o painel com metadados reais do Gmail'\
-		'  make real            Inicia o painel com Gmail e Outlook/Hotmail'
+		'  make install  			Instala o projeto e as dependências de desenvolvimento' \
+		'  make lint     			Verifica o código com Ruff' \
+		'  make format   			Formata e corrige imports com Ruff' \
+		'  make test     			Executa os testes' \
+		'  make check    			Executa lint e testes' \
+		'  make demo     			Inicia o painel de demonstração local' \
+		'  make analyze 			FILE=caminho/email.eml'\
+		'  make connect-google  	Conecta a conta Google usando o cofre do sistema' \
+		'  make connect-microsoft  	Conecta a conta Microsoft usando o cofre do sistema' \
+		'  make gmail           	Inicia o painel com metadados reais do Gmail'\
+		'  make real            	Inicia o painel com Gmail e Outlook/Hotmail'
 
 install:
 	$(PYTHON) -m pip install -e ".[dev]"
@@ -47,7 +47,8 @@ connect-google:
 gmail:
 	$(PYTHON) -m inbox_guard.interface.server --gmail
 
-real:
-	$(PYTHON) -m inbox_guard.interface.server --real
 connect-microsoft:
 	$(PYTHON) -m inbox_guard.interface.microsoft_setup
+
+real:
+	$(PYTHON) -m inbox_guard.interface.server --real
